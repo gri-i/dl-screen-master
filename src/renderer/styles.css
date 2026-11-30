@@ -84,6 +84,20 @@ html[data-dl-skin="plum"] {
   --dl-text: #efe9f4; --dl-text-muted: #a394b3; --dl-accent: #c77dff; --dl-accent-2: #a855f7;
   --dl-accent-text: #04141b;
 }
+/* Local app-only skin inspired by TouchDesigner Workstation UI (not part of shared CRM skins). */
+html[data-dl-skin="touchdesigner"] {
+  --dl-bg: #262626; --dl-surface: #323232; --dl-surface-2: #1e1e1e; --dl-border: #4b4b4b;
+  --dl-text: #e6e6e6; --dl-text-muted: #b4b4b4; --dl-accent: #e6b830; --dl-accent-2: #5ec467;
+  --dl-accent-text: #141414;
+  --dl-ok-bg: #473d1e; --dl-ok-text: #f6e7b8;
+  --dl-wait-bg: #4a3712; --dl-wait-text: #e0a836;
+  --dl-done-bg: #2b452d; --dl-done-text: #d6f5d8;
+  --dl-cancel-bg: #452323; --dl-cancel-text: #f6c2c2;
+  --go: #5ec467; --warn: #e0a836; --stop: #d94848;
+  --r-card: 3px; --r-sm: 3px; --r-input: 2px; --r-lg: 4px; --r-xl: 4px; --r-modal: 4px;
+  --dlx-font-sans: "Segoe UI", Inter, system-ui, sans-serif;
+  --dlx-font-mono: Consolas, "JetBrains Mono", "SFMono-Regular", monospace;
+}
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
@@ -191,10 +205,34 @@ button:hover { border-color: var(--accent); color: #fff; }
 
 .pattern-workspace { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); }
 .pattern-workspace.has-import-status { grid-template-rows: auto auto minmax(0, 1fr); }
-.workspace-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.workspace-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.workspace-title-info { flex: 0 0 auto; white-space: nowrap; }
 .workspace-title h1 { margin: 0 0 4px; font-size: 16px; }
 .workspace-title span { color: var(--muted); font-size: 12px; }
-.zoom-controls { display: flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: wrap; }
+.workspace-screens-bar {
+  min-width: 0; flex: 1 1 180px; display: flex; align-items: center; gap: 6px;
+  padding: 0 4px;
+}
+.workspace-screens-label { flex: 0 0 auto; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.workspace-screens-list {
+  min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 6px;
+  overflow-x: auto; scrollbar-width: thin; padding: 2px 0;
+}
+.workspace-screen-pill {
+  flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 6px;
+  max-width: 220px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--fg); font-size: 12px;
+}
+.workspace-screen-pill strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.workspace-screen-pill small { flex: 0 0 auto; color: var(--muted); font-size: 10.5px; }
+.workspace-screen-pill.is-selected { border-color: var(--accent); background: var(--dl-ok-bg); color: var(--dl-ok-text); }
+.workspace-screen-pill.is-selected small { color: var(--dl-ok-text); }
+.workspace-screen-pill.is-active { box-shadow: inset 0 0 0 1px var(--accent); }
+.workspace-screens-all { flex: 0 0 auto; padding: 5px 9px; font-size: 11px; white-space: nowrap; }
+.zoom-controls { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: wrap; }
 .zoom-controls button { min-width: 34px; padding: 6px 9px; }
 .zoom-controls button:disabled { opacity: .35; cursor: default; }
 .zoom-controls span { min-width: 44px; text-align: center; color: var(--fg); font-weight: 700; }
@@ -397,7 +435,23 @@ button:hover { border-color: var(--accent); color: #fff; }
 .power-path-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .phase-loads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .phase-loads span { padding: 5px; color: #bfdbfe; border: 1px solid var(--line); border-radius: 4px; background: #172033; font-size: 10px; text-align: center; }
+.phase-loads.is-uneven span { border-color: var(--warn); color: var(--warn); }
+.screen-details-phases .phase-warning {
+  margin-top: 4px; padding: 4px 6px; border: 1px solid var(--warn); border-radius: 4px;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 10.5px; line-height: 1.4;
+}
 .power-circuit-list { display: grid; gap: 4px; }
+/* Силовые коробки — отдельные группы, чтобы цепи разных коробок не смешивались. */
+.power-box { display: grid; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--panel) 75%, var(--bg)); }
+.power-box + .power-box { margin-top: 5px; }
+.power-box.is-loose { border-style: dashed; opacity: .92; }
+.power-box-header { display: flex; align-items: center; gap: 8px; }
+.power-box-header > div { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.power-box-header b { overflow: hidden; font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.power-box-header small { color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.power-box-delete { flex: none; padding: 2px 6px; color: var(--stop); border-color: color-mix(in srgb, var(--stop) 55%, var(--line)); font-size: 9.5px; }
+.power-box-delete:hover { background: color-mix(in srgb, var(--stop) 16%, transparent); }
+.power-box .power-circuit-list { gap: 3px; }
 .power-circuit-list button.power-circuit { display: grid; gap: 5px; padding: 7px 9px; border-left: 0; text-align: left; --status-color: var(--circuit-color); }
 .power-circuit-list button.power-circuit.is-tight { --status-color: var(--warn); }
 .power-circuit-list button.power-circuit.is-over { --status-color: var(--stop); outline: 2px solid var(--stop); outline-offset: -2px; }
@@ -458,6 +512,16 @@ button:hover { border-color: var(--accent); color: #fff; }
 .preset-form-actions button:first-child { color: var(--on-accent); font-weight: 700; border-color: var(--accent); background: var(--accent); }
 .screen-details { padding: 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 12px; line-height: 1.7; background: var(--panel); }
 .screen-details b { color: var(--fg); }
+.screen-details + .screen-details { margin-top: 8px; }
+.screen-details-phases .phase-load-rows { display: grid; gap: 3px; margin: 5px 0 3px; }
+.screen-details-phases .phase-load-row {
+  display: grid; grid-template-columns: 24px 1fr 1fr auto; gap: 6px; align-items: baseline;
+  padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); font-size: 11px;
+}
+.screen-details-phases .phase-load-row span:nth-child(2),
+.screen-details-phases .phase-load-row span:nth-child(3) { text-align: right; }
+.screen-details-phases .phase-load-name { color: #bfdbfe; font-weight: 700; }
+.screen-details .is-hint { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
 
 @media (max-width: 1250px) {
   body { min-width: 0; }
@@ -537,6 +601,12 @@ button { padding: 6px 8px; border-radius: 5px; font-size: 11px; }
 .workspace-title { gap: 8px; padding: 7px 10px; }
 .workspace-title h1 { margin-bottom: 1px; font-size: 13px; }
 .workspace-title span { font-size: 10px; }
+.workspace-screens-bar { gap: 5px; padding: 0 2px; }
+.workspace-screens-label { font-size: 10px; }
+.workspace-screen-pill { padding: 3px 8px; font-size: 10.5px; }
+.workspace-screen-pill strong { font-size: 10.5px; }
+.workspace-screen-pill small { font-size: 9.5px; }
+.workspace-screens-all { padding: 3px 7px; font-size: 10px; }
 .zoom-controls { gap: 3px; }
 .zoom-controls button { min-width: 28px; padding: 4px 6px; }
 .zoom-controls .toolbar-divider { height: 18px; }
@@ -812,4 +882,133 @@ button { padding: 6px 8px; border-radius: 5px; font-size: 11px; }
 @media (max-width: 1250px) {
   .designer-layout { grid-template-columns: 224px minmax(0, 1fr); }
   .pattern-layout { grid-template-columns: minmax(360px, 1fr) 300px; }
+}
+
+/* TouchDesigner Workstation UI skin overrides (scoped strictly to data-dl-skin="touchdesigner"). */
+html[data-dl-skin="touchdesigner"] .app-header,
+html[data-dl-skin="touchdesigner"] .workspace-title,
+html[data-dl-skin="touchdesigner"] .pixel-pattern-toolbar {
+  background: #3d3d3d;
+  border-color: #1a1a1a;
+}
+html[data-dl-skin="touchdesigner"] .left-panel,
+html[data-dl-skin="touchdesigner"] .pattern-controls,
+html[data-dl-skin="touchdesigner"] .settings-section,
+html[data-dl-skin="touchdesigner"] .calculator-section .power-calculator,
+html[data-dl-skin="touchdesigner"] .bandwidth-calculator,
+html[data-dl-skin="touchdesigner"] .projection-layout > aside,
+html[data-dl-skin="touchdesigner"] .pixel-pattern-controls {
+  border-color: #1a1a1a;
+  border-radius: 3px;
+}
+:where(html[data-dl-skin="touchdesigner"]) fieldset {
+  background: #2b2b2b;
+  border-color: #1a1a1a;
+  border-radius: 3px;
+}
+:where(html[data-dl-skin="touchdesigner"]) legend {
+  color: #b4b4b4;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+html[data-dl-skin="touchdesigner"] .sending-card-group,
+html[data-dl-skin="touchdesigner"] .power-box,
+html[data-dl-skin="touchdesigner"] .auto-routing-summary span,
+html[data-dl-skin="touchdesigner"] .auto-routing-grid,
+html[data-dl-skin="touchdesigner"] .data-cabinet-grid,
+html[data-dl-skin="touchdesigner"] .power-cabinet-grid,
+html[data-dl-skin="touchdesigner"] .screen-details,
+html[data-dl-skin="touchdesigner"] .screen-details-phases .phase-load-row,
+html[data-dl-skin="touchdesigner"] .workspace-screen-pill,
+html[data-dl-skin="touchdesigner"] .preset-item,
+html[data-dl-skin="touchdesigner"] .bandwidth-summary div,
+html[data-dl-skin="touchdesigner"] .interface-results article {
+  background: #2b2b2b;
+  border-color: #1a1a1a;
+  border-radius: 3px;
+}
+html[data-dl-skin="touchdesigner"] .workspace-screen-pill.is-selected {
+  background: #473d1e;
+  border-color: #e6b830;
+  color: #f6e7b8;
+}
+:where(html[data-dl-skin="touchdesigner"]) input:not([type="checkbox"]):not([type="color"]):not([type="file"]),
+:where(html[data-dl-skin="touchdesigner"]) select {
+  background: #1e1e1e;
+  border-color: #4b4b4b;
+  border-radius: 2px;
+  font-family: var(--dlx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+:where(html[data-dl-skin="touchdesigner"]) input:not([type="checkbox"]):not([type="color"]):not([type="file"]):focus,
+:where(html[data-dl-skin="touchdesigner"]) select:focus {
+  border-color: #e6b830;
+}
+:where(html[data-dl-skin="touchdesigner"]) select {
+  font-family: var(--dlx-font-sans);
+}
+:where(html[data-dl-skin="touchdesigner"]) button {
+  background: #3d3d3d;
+  border-color: #4b4b4b;
+  border-radius: 2px;
+}
+:where(html[data-dl-skin="touchdesigner"]) button:hover {
+  background: #454545;
+  border-color: #e6b830;
+  color: #e6e6e6;
+}
+html[data-dl-skin="touchdesigner"] .section-navigation,
+html[data-dl-skin="touchdesigner"] .path-planning-tabs,
+html[data-dl-skin="touchdesigner"] .pattern-mode-tabs,
+html[data-dl-skin="touchdesigner"] .bandwidth-source-mode {
+  background: #2b2b2b;
+  border-color: #1a1a1a;
+  border-radius: 3px;
+}
+html[data-dl-skin="touchdesigner"] .section-navigation button,
+html[data-dl-skin="touchdesigner"] .path-planning-tabs button,
+html[data-dl-skin="touchdesigner"] .pattern-mode-tabs button,
+html[data-dl-skin="touchdesigner"] .bandwidth-source-mode button {
+  background: transparent;
+  border-color: transparent;
+}
+html[data-dl-skin="touchdesigner"] .section-navigation button.is-active,
+html[data-dl-skin="touchdesigner"] .path-planning-tabs button.is-active,
+html[data-dl-skin="touchdesigner"] .pattern-mode-tabs button.is-active,
+html[data-dl-skin="touchdesigner"] .bandwidth-source-mode button.is-active,
+html[data-dl-skin="touchdesigner"] .add-screen-left,
+html[data-dl-skin="touchdesigner"] .pattern-controls > button:not(.edit-screen-button),
+html[data-dl-skin="touchdesigner"] .auto-routing-panel > button,
+html[data-dl-skin="touchdesigner"] .auto-routing-actions button:last-child,
+html[data-dl-skin="touchdesigner"] .data-controller-create button,
+html[data-dl-skin="touchdesigner"] .preset-form-actions button:first-child {
+  background: #48422b;
+  border-color: #e6b830;
+  color: #f6e7b8;
+}
+html[data-dl-skin="touchdesigner"] .section-navigation button.is-active b {
+  color: #e6b830;
+}
+html[data-dl-skin="touchdesigner"] .add-screen-left:hover,
+html[data-dl-skin="touchdesigner"] .pattern-controls > button:not(.edit-screen-button):hover,
+html[data-dl-skin="touchdesigner"] .auto-routing-panel > button:hover,
+html[data-dl-skin="touchdesigner"] .auto-routing-actions button:last-child:hover,
+html[data-dl-skin="touchdesigner"] .data-controller-create button:hover,
+html[data-dl-skin="touchdesigner"] .preset-form-actions button:first-child:hover {
+  background: #595134;
+}
+html[data-dl-skin="touchdesigner"] .canvas-pane,
+html[data-dl-skin="touchdesigner"] .projection-preview {
+  background-color: #262626;
+  background-image: radial-gradient(circle, #343434 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+html[data-dl-skin="touchdesigner"] .result-table td:last-child,
+html[data-dl-skin="touchdesigner"] .data-port-heading em,
+html[data-dl-skin="touchdesigner"] .data-port-stats,
+html[data-dl-skin="touchdesigner"] .power-circuit-heading em,
+html[data-dl-skin="touchdesigner"] .power-circuit-stats,
+html[data-dl-skin="touchdesigner"] .zoom-controls span {
+  font-family: var(--dlx-font-mono);
+  font-variant-numeric: tabular-nums;
 }

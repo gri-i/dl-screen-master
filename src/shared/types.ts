@@ -12,8 +12,16 @@ export interface CabinetPreset {
   widthMm: number;         // ширина кабинета, мм
   heightMm: number;        // высота кабинета, мм
   pixelPitchMm: number;    // шаг пикселя, мм (напр. 2.9)
-  resolutionX: number;     // разрешение по X на кабинет, px
-  resolutionY: number;     // разрешение по Y на кабинет, px
+  resolutionX: number;     // физическое разрешение по X на кабинет (что ведёт приёмная карта), px
+  resolutionY: number;     // физическое разрешение по Y на кабинет (что ведёт приёмная карта), px
+  /**
+   * Разрешение полотна маски (контента) на кабинет, px. Не задано — маска
+   * строится из физических пропорций кабинета (см. shared/cabinetMask).
+   * Загрузка порта контроллера всегда считается по физическому разрешению
+   * resolutionX × resolutionY, а не по этому полю.
+   */
+  maskResolutionX?: number;
+  maskResolutionY?: number;
   weightKg: number;        // вес одного кабинета, кг
   maxPowerW: number;       // максимальное потребление, Вт (пиковое)
   avgPowerW: number;       // среднее потребление, Вт (обычно ~40-50% от max)
@@ -40,10 +48,11 @@ export type OverlayPosition =
   | 'top-left' | 'top-center' | 'top-right'
   | 'bottom-left' | 'bottom-center' | 'bottom-right';
 
-/** Цветовая тема интерфейса (скин DreamLaser Design System). */
+/** Цветовая тема интерфейса (скины DreamLaser Design System + локальный скин приложения). */
 export type UiSkin =
   | 'vscode' | 'corporate' | 'midnight' | 'carbon'
-  | 'graphite' | 'ocean' | 'forest' | 'plum';
+  | 'graphite' | 'ocean' | 'forest' | 'plum'
+  | 'touchdesigner';
 
 /** Все сохраняемые визуальные параметры одного экрана. */
 export interface ScreenVisualSettings {
@@ -123,6 +132,17 @@ export interface PowerCircuit {
   name: string;
   phase: PowerPhase;
   assignedCabinets: string[];
+  /** Коробка, в которой стоит эта цепь: группы коробок в плане питания. */
+  box?: string;
+}
+
+/** Силовая коробка (32А/3ф, 6 розеток 16А) — то, что физически несут на площадку. */
+export interface PowerBox {
+  id: string;
+  name: string;
+  circuits: string[];        // id цепей плана
+  /** Вход коробки: типовая 32А/3ф CEE. */
+  input?: string;
 }
 
 export interface PowerPlan {
@@ -132,6 +152,7 @@ export interface PowerPlan {
   powerFactor: number;
   phases: 1 | 3;
   circuits: PowerCircuit[];
+  boxes?: PowerBox[];
 }
 
 /** Результат расчёта питания для экрана */

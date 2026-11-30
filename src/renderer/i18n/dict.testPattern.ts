@@ -48,6 +48,10 @@ export const testPatternDict: Record<Lang, Dict> = {
     'tpv.exportResolumeDone': 'Resolume XML сохранён: {path} — экранов {screens}, слайсов {slices}, композиция {width}×{height}. Положите в Documents/Resolume Arena/Presets/Advanced Output и назначьте выходы вручную.',
     'tpv.exportResolumeRotated': 'Повёрнутые экраны ({screens}): поворот на выходе задайте в Resolume вручную.',
     'tpv.exportResolumeFailed': 'Не удалось экспортировать Resolume XML',
+    'tpv.screensBar.label': 'Экраны ({count})',
+    'tpv.screensBar.selectAll': 'Выбрать все',
+    'tpv.screensBar.selectAllTitle': 'Выбрать все экраны проекта для массового экспорта масок PNG',
+    'tpv.screensBar.itemTitle': 'Выбрать экран «{name}» ({cols}×{rows}) · Ctrl+клик — добавить к выделению',
 
     // Screen label fieldset
     'tpv.screenLabel.legend': 'Подпись экрана',
@@ -176,11 +180,21 @@ export const testPatternDict: Record<Lang, Dict> = {
     'tpv.dataPath.summaryOverloadPart': ' · перегружено портов: {count}',
 
     // Screen details
-    'tpv.details.resolution': 'Разрешение:',
+    'tpv.details.resolution': 'Разрешение маски:',
+    'tpv.details.physicalResolution': 'Физическое разрешение:',
     'tpv.details.physicalSize': 'Физический размер:',
     'tpv.details.pixelPitch': 'Шаг пикселя:',
     'tpv.details.layout': 'Раскладка:',
     'tpv.details.layoutCabinetsSuffix': ' кабинетов',
+    // Правый сайдбар: потребление и нагрузки по фазам (после расключения силовых путей)
+    'tpv.details.power': 'Потребление:',
+    'tpv.details.powerValue': '{max} кВт пик · {avg} кВт сред.',
+    'tpv.details.cabinetsValue': '{count} каб. · по {max} / {avg} Вт',
+    'tpv.details.phaseLoads': 'Нагрузки по фазам:',
+    'tpv.details.phaseRouted': 'разведено {assigned} из {total} кабинетов',
+    'tpv.details.phaseImbalance': 'перекос {percent}%',
+    'tpv.details.phaseUneven': '⚠ распределение по фазам неравномерное',
+    'tpv.details.phaseUnused': 'фаза {phase} не используется',
 
     // Canvas
     'tpv.selectScreenAriaLabel': 'Выбрать {name}',
@@ -254,6 +268,10 @@ export const testPatternDict: Record<Lang, Dict> = {
     'tpv.exportResolumeDone': 'Resolume XML saved: {path} — {screens} screens, {slices} slices, composition {width}×{height}. Put it in Documents/Resolume Arena/Presets/Advanced Output and assign outputs manually.',
     'tpv.exportResolumeRotated': 'Rotated screens ({screens}): set the output rotation in Resolume manually.',
     'tpv.exportResolumeFailed': 'Could not export Resolume XML',
+    'tpv.screensBar.label': 'Screens ({count})',
+    'tpv.screensBar.selectAll': 'Select all',
+    'tpv.screensBar.selectAllTitle': 'Select all project screens for batch PNG mask export',
+    'tpv.screensBar.itemTitle': 'Select screen “{name}” ({cols}×{rows}) · Ctrl+click to toggle selection',
 
     'tpv.screenLabel.legend': 'Screen label',
     'tpv.screenLabel.name': 'Name:',
@@ -373,11 +391,21 @@ export const testPatternDict: Record<Lang, Dict> = {
     'tpv.dataPath.summary': 'Assigned {assigned} of {installed} cabinets{overloadPart}',
     'tpv.dataPath.summaryOverloadPart': ' · overloaded ports: {count}',
 
-    'tpv.details.resolution': 'Resolution:',
+    'tpv.details.resolution': 'Mask resolution:',
+    'tpv.details.physicalResolution': 'Physical resolution:',
     'tpv.details.physicalSize': 'Physical size:',
     'tpv.details.pixelPitch': 'Pixel pitch:',
     'tpv.details.layout': 'Layout:',
     'tpv.details.layoutCabinetsSuffix': ' cabinets',
+    // Right sidebar: power consumption and per-phase loads (after power routing)
+    'tpv.details.power': 'Power:',
+    'tpv.details.powerValue': '{max} kW peak · {avg} kW avg',
+    'tpv.details.cabinetsValue': '{count} cabinets · {max} / {avg} W each',
+    'tpv.details.phaseLoads': 'Loads per phase:',
+    'tpv.details.phaseRouted': '{assigned} of {total} cabinets routed',
+    'tpv.details.phaseImbalance': 'imbalance {percent}%',
+    'tpv.details.phaseUneven': '⚠ uneven distribution across phases',
+    'tpv.details.phaseUnused': 'phase {phase} is not used',
 
     'tpv.selectScreenAriaLabel': 'Select {name}',
     'tpv.powerPath.overloadedTitle': '{name}: exceeds the power limit for the port',

@@ -16,7 +16,7 @@ const CUSTOM_PRESETS_KEY = 'wall-config-custom-presets';
 const GRID_CONFIG_KEY = 'dl-screen-master-grid-config';
 const UI_SKIN_KEY = 'dl-screen-master-ui-skin';
 const DEFAULT_UI_SKIN: UiSkin = 'ocean';
-const UI_SKINS: UiSkin[] = ['vscode', 'corporate', 'midnight', 'carbon', 'graphite', 'ocean', 'forest', 'plum'];
+const UI_SKINS: UiSkin[] = ['vscode', 'corporate', 'midnight', 'carbon', 'graphite', 'ocean', 'forest', 'plum', 'touchdesigner'];
 
 function readUiSkin(): UiSkin {
   try {

@@ -10,6 +10,8 @@ import type {
   SignalFormat
 } from '@shared/types';
 import { portLoad, portMaxPixels } from '@shared/capacity';
+import { cabinetMaskSize, cabinetPhysicalPixels } from '@shared/cabinetMask';
+import { powerPlanLoads } from '@shared/calculations';
 import {
   checkControllerCanvas,
   checkControllerPorts,
@@ -208,7 +210,11 @@ const NOVASTAR_CONTROLLERS: { model: string; ports: number; maxPixelsPerPort: nu
   { model: 'MCTRL660', ports: 4, maxPixelsPerPort: 650000 },
   { model: 'MCTRL660 Pro', ports: 6, maxPixelsPerPort: 650000 },
   { model: 'H9', ports: 16, maxPixelsPerPort: 650000, maxSendingCards: 5 },
-  { model: 'H15', ports: 16, maxPixelsPerPort: 650000, maxSendingCards: 10 }
+  { model: 'H15', ports: 16, maxPixelsPerPort: 650000, maxSendingCards: 10 },
+  // CVT — 4K-контроллеры: порты по карточке каталога (16 и 10),
+  // ёмкость порта — как у остальных 8-бит/60 Гц
+  { model: 'CVT4K-S', ports: 16, maxPixelsPerPort: 650000 },
+  { model: 'CVT10-S', ports: 10, maxPixelsPerPort: 650000 }
 ];
 
 function screenDisplaySize(
@@ -217,8 +223,9 @@ function screenDisplaySize(
   rows: number,
   rotation: 0 | 90 | 180 | 270
 ): { width: number; height: number } {
-  const width = preset.resolutionX * cols * WORKSPACE_PX_PER_PIXEL;
-  const height = preset.resolutionY * rows * WORKSPACE_PX_PER_PIXEL;
+  const mask = cabinetMaskSize(preset);
+  const width = mask.width * cols * WORKSPACE_PX_PER_PIXEL;
+  const height = mask.height * rows * WORKSPACE_PX_PER_PIXEL;
   return rotation === 90 || rotation === 270 ? { width: height, height: width } : { width, height };
 }
 
@@ -244,7 +251,8 @@ function cloneProcessor(processor?: Processor): Processor | undefined {
 function clonePowerPlan(plan?: PowerPlan): PowerPlan | undefined {
   return plan ? {
     ...plan,
-    circuits: plan.circuits.map((circuit) => ({ ...circuit, assignedCabinets: [...circuit.assignedCabinets] }))
+    circuits: plan.circuits.map((circuit) => ({ ...circuit, assignedCabinets: [...circuit.assignedCabinets] })),
+    ...(plan.boxes ? { boxes: plan.boxes.map((box) => ({ ...box, circuits: [...box.circuits] })) } : {})
   } : undefined;
 }
 
@@ -286,19 +294,20 @@ function scaledLabelFontSize(baseSize: number, width: number, height: number): n
 }
 
 function renderProjectPreview(screen: ScreenInstance, preset: CabinetPreset): string {
+  const mask = cabinetMaskSize(preset);
   const canvas = document.createElement('canvas');
-  canvas.width = preset.resolutionX * screen.cols;
-  canvas.height = preset.resolutionY * screen.rows;
+  canvas.width = mask.width * screen.cols;
+  canvas.height = mask.height * screen.rows;
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
   const settings = screen.visualSettings;
   const effectiveLabelFontSize = scaledLabelFontSize(settings.labelFontSize, canvas.width, canvas.height);
   drawPattern(ctx, canvas.width, canvas.height, settings.config, {
-    checkerCellWidthPx: preset.resolutionX,
-    checkerCellHeightPx: preset.resolutionY
+    checkerCellWidthPx: mask.width,
+    checkerCellHeightPx: mask.height
   });
   if (settings.showCabinetGrid) {
-    drawCabinetGrid(ctx, preset.resolutionX, preset.resolutionY, screen.cols, screen.rows);
+    drawCabinetGrid(ctx, mask.width, mask.height, screen.cols, screen.rows);
   }
   if (settings.screenLabel) {
     ctx.save();
@@ -323,7 +332,7 @@ function renderProjectPreview(screen: ScreenInstance, preset: CabinetPreset): st
   }
   for (const key of screen.emptyCabinetKeys) {
     const [col, row] = key.split('-').map(Number);
-    ctx.clearRect(col * preset.resolutionX, row * preset.resolutionY, preset.resolutionX, preset.resolutionY);
+    ctx.clearRect(col * mask.width, row * mask.height, mask.width, mask.height);
   }
   return canvas.toDataURL('image/png');
 }
@@ -449,8 +458,14 @@ export function TestPatternViewer({
     setHistoryRevision((value) => value + 1);
   }
 
-  const widthPx = preset.resolutionX * cols;
-  const heightPx = preset.resolutionY * rows;
+  // Маска (контент) рисуется по maskResolution, а не по физическому
+  // разрешению кабинета: у прозрачного 256×64 кабинета полотно 256×128,
+  // иначе контент сжимается по вертикали.
+  const maskSize = cabinetMaskSize(preset);
+  const widthPx = maskSize.width * cols;
+  const heightPx = maskSize.height * rows;
+  const physicalWidthPx = preset.resolutionX * cols;
+  const physicalHeightPx = preset.resolutionY * rows;
   const widthMm = preset.widthMm * cols;
   const heightMm = preset.heightMm * rows;
   const displayWidthPx = widthPx * WORKSPACE_PX_PER_PIXEL;
@@ -559,6 +574,9 @@ export function TestPatternViewer({
     setPlacedScreens(loaded);
     setSelectedPlacedScreenId(null);
     setSelectedScreenIds([]);
+    if (loaded.length > 1) {
+      window.requestAnimationFrame(() => fitScreensInWorkspace(loaded));
+    }
     historyRef.current = { past: [], future: [] };
     setHistoryRevision((value) => value + 1);
     resetVisualSettings();
@@ -671,7 +689,7 @@ export function TestPatternViewer({
   function drawCabinetNumbers(ctx: CanvasRenderingContext2D): void {
     if (!showCabinetNumbers) return;
 
-    const fontSize = Math.max(12, Math.min(40, Math.min(preset.resolutionX, preset.resolutionY) * 0.14));
+    const fontSize = Math.max(12, Math.min(40, Math.min(maskSize.width, maskSize.height) * 0.14));
     const padding = Math.max(6, fontSize * 0.35);
 
     ctx.save();
@@ -685,8 +703,8 @@ export function TestPatternViewer({
         if (screenConfig.emptyCabinetKeys.includes(`${col}-${row}`)) continue;
         ctx.fillText(
           `${row + 1}.${col + 1}`,
-          col * preset.resolutionX + padding,
-          row * preset.resolutionY + padding
+          col * maskSize.width + padding,
+          row * maskSize.height + padding
         );
       }
     }
@@ -709,7 +727,7 @@ export function TestPatternViewer({
     ctx.stroke();
 
     const centerRadius = Math.max(0, (Math.min(widthPx, heightPx) - lineWidth) / 2);
-    const cabinetResolution = Math.max(1, Math.min(preset.resolutionX, preset.resolutionY));
+    const cabinetResolution = Math.max(1, Math.min(maskSize.width, maskSize.height));
     // Верхний и нижний (или левый и правый) круги стоят на одной стороне
     // экрана на расстоянии друг от друга в sideDiameter от каждого края —
     // чтобы они не пересекались, диаметр не должен быть больше половины
@@ -757,13 +775,13 @@ export function TestPatternViewer({
   ): void {
     ctx.clearRect(0, 0, widthPx, heightPx);
     drawPattern(ctx, widthPx, heightPx, patternConfig, {
-      checkerCellWidthPx: preset.resolutionX,
-      checkerCellHeightPx: preset.resolutionY
+      checkerCellWidthPx: maskSize.width,
+      checkerCellHeightPx: maskSize.height
     });
     drawTestGrid(ctx);
 
     if (includeGrid && showCabinetGrid) {
-      drawCabinetGrid(ctx, preset.resolutionX, preset.resolutionY, cols, rows);
+      drawCabinetGrid(ctx, maskSize.width, maskSize.height, cols, rows);
     }
     drawCabinetNumbers(ctx);
     drawOverlays(ctx, logoRef.current, label);
@@ -772,20 +790,20 @@ export function TestPatternViewer({
       const [col, row] = key.split('-').map(Number);
       if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
       ctx.clearRect(
-        col * preset.resolutionX,
-        row * preset.resolutionY,
-        preset.resolutionX,
-        preset.resolutionY
+        col * maskSize.width,
+        row * maskSize.height,
+        maskSize.width,
+        maskSize.height
       );
       if (includeGrid) {
         ctx.strokeStyle = '#9ca3af';
         ctx.lineWidth = 2;
         ctx.setLineDash([8, 6]);
         ctx.strokeRect(
-          col * preset.resolutionX + 1,
-          row * preset.resolutionY + 1,
-          preset.resolutionX - 2,
-          preset.resolutionY - 2
+          col * maskSize.width + 1,
+          row * maskSize.height + 1,
+          maskSize.width - 2,
+          maskSize.height - 2
         );
         ctx.setLineDash([]);
       }
@@ -828,8 +846,14 @@ export function TestPatternViewer({
     showCabinetGrid,
     showCabinetNumbers,
     showTestGrid,
+    maskSize.width,
+    maskSize.height,
     preset.resolutionX,
     preset.resolutionY,
+    preset.widthMm,
+    preset.heightMm,
+    preset.maskResolutionX,
+    preset.maskResolutionY,
     cols,
     rows,
     screenConfig.emptyCabinetKeys,
@@ -971,11 +995,66 @@ export function TestPatternViewer({
     setSelectedPlacedScreenId(screen.id);
     setSelectedScreenIds([screen.id]);
     setActiveDataPortId(screen.processor?.ports[0]?.portId ?? null);
+    setActivePowerCircuitId(screen.powerPlan?.circuits[0]?.id ?? null);
     applyVisualSettings(screen.visualSettings);
+    if (!screen.visualSettings.logoSource) setLogoName('');
     onScreenConfigChange({
       ...screen.screenConfig,
       emptyCabinetKeys: [...screen.screenConfig.emptyCabinetKeys]
     });
+  }
+
+  function focusScreenInWorkspace(screen: PlacedScreen): void {
+    const pane = canvasPaneRef.current;
+    const viewport = canvasStageRef.current?.parentElement;
+    if (!pane || !viewport) return;
+    pane.scrollLeft = 0;
+    pane.scrollTop = 0;
+    const availableWidth = Math.max(1, viewport.clientWidth - 48);
+    const availableHeight = Math.max(1, viewport.clientHeight - 48);
+    const fitZoom = clampZoom(Math.min(availableWidth / screen.width, availableHeight / screen.height));
+    const nextZoom = Math.min(workspaceZoom, fitZoom) < workspaceZoom ? fitZoom : workspaceZoom;
+    setWorkspaceZoom(nextZoom);
+    setWorkspaceOffset({
+      x: viewport.clientWidth / 2 - (screen.x + screen.width / 2) * nextZoom,
+      y: viewport.clientHeight / 2 - (screen.y + screen.height / 2) * nextZoom
+    });
+  }
+
+  function handleScreenBarClick(event: React.MouseEvent<HTMLButtonElement>, screen: PlacedScreen): void {
+    if (event.ctrlKey || event.metaKey) {
+      const nextIds = selectedScreenIds.includes(screen.id)
+        ? selectedScreenIds.filter((id) => id !== screen.id)
+        : [...selectedScreenIds, screen.id];
+      setSelectedScreenIds(nextIds);
+      const nextActiveId = nextIds.includes(screen.id) ? screen.id : nextIds[nextIds.length - 1] ?? null;
+      setSelectedPlacedScreenId(nextActiveId);
+      const nextActive = placedScreens.find((item) => item.id === nextActiveId);
+      if (nextActive) {
+        setActiveDataPortId(nextActive.processor?.ports[0]?.portId ?? null);
+        setActivePowerCircuitId(nextActive.powerPlan?.circuits[0]?.id ?? null);
+        applyVisualSettings(nextActive.visualSettings);
+        if (!nextActive.visualSettings.logoSource) setLogoName('');
+        onScreenConfigChange({
+          ...nextActive.screenConfig,
+          emptyCabinetKeys: [...nextActive.screenConfig.emptyCabinetKeys]
+        });
+      }
+      return;
+    }
+    selectPlacedScreen(screen);
+    focusScreenInWorkspace(screen);
+  }
+
+  function selectAllScreens(): void {
+    if (placedScreens.length === 0) return;
+    const allIds = placedScreens.map((screen) => screen.id);
+    setSelectedScreenIds(allIds);
+    if (!selectedPlacedScreenId || !allIds.includes(selectedPlacedScreenId)) {
+      selectPlacedScreen(placedScreens[0]);
+      setSelectedScreenIds(allIds);
+    }
+    fitScreensInWorkspace(placedScreens);
   }
 
   function toggleDataPathEditor(): void {
@@ -1299,10 +1378,11 @@ export function TestPatternViewer({
 
     const screenPreset = presets.find((item) => item.id === screen.screenConfig.presetId) ?? presets[0];
     const bounds = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / bounds.width) * screenPreset.resolutionX * screen.screenConfig.cols;
-    const y = ((event.clientY - bounds.top) / bounds.height) * screenPreset.resolutionY * screen.screenConfig.rows;
-    const col = Math.floor(x / screenPreset.resolutionX);
-    const row = Math.floor(y / screenPreset.resolutionY);
+    const screenMask = cabinetMaskSize(screenPreset);
+    const x = ((event.clientX - bounds.left) / bounds.width) * screenMask.width * screen.screenConfig.cols;
+    const y = ((event.clientY - bounds.top) / bounds.height) * screenMask.height * screen.screenConfig.rows;
+    const col = Math.floor(x / screenMask.width);
+    const row = Math.floor(y / screenMask.height);
 
     if (col < 0 || col >= screen.screenConfig.cols || row < 0 || row >= screen.screenConfig.rows) return;
 
@@ -1544,8 +1624,9 @@ export function TestPatternViewer({
       return renderImportedSvgPreview(importedConfig, importedPreset, name);
     }
 
-    const nativeWidth = importedPreset.resolutionX * importedConfig.cols;
-    const nativeHeight = importedPreset.resolutionY * importedConfig.rows;
+    const importedMask = cabinetMaskSize(importedPreset);
+    const nativeWidth = importedMask.width * importedConfig.cols;
+    const nativeHeight = importedMask.height * importedConfig.rows;
     const scale = Math.min(1, 2048 / nativeWidth, 2048 / nativeHeight);
     const preview = document.createElement('canvas');
     preview.width = Math.max(1, Math.round(nativeWidth * scale));
@@ -1555,14 +1636,14 @@ export function TestPatternViewer({
 
     const previewConfig = visiblePatternConfig(config);
     drawPattern(context, preview.width, preview.height, previewConfig, {
-      checkerCellWidthPx: importedPreset.resolutionX * scale,
-      checkerCellHeightPx: importedPreset.resolutionY * scale
+      checkerCellWidthPx: importedMask.width * scale,
+      checkerCellHeightPx: importedMask.height * scale
     });
     if (showCabinetGrid) {
       drawCabinetGrid(
         context,
-        importedPreset.resolutionX * scale,
-        importedPreset.resolutionY * scale,
+        importedMask.width * scale,
+        importedMask.height * scale,
         importedConfig.cols,
         importedConfig.rows
       );
@@ -1585,10 +1666,10 @@ export function TestPatternViewer({
     for (const key of importedConfig.emptyCabinetKeys) {
       const [col, row] = key.split('-').map(Number);
       context.clearRect(
-        col * importedPreset.resolutionX * scale,
-        row * importedPreset.resolutionY * scale,
-        importedPreset.resolutionX * scale,
-        importedPreset.resolutionY * scale
+        col * importedMask.width * scale,
+        row * importedMask.height * scale,
+        importedMask.width * scale,
+        importedMask.height * scale
       );
     }
     return preview.toDataURL('image/png');
@@ -1655,21 +1736,14 @@ export function TestPatternViewer({
     pathDrawRef.current = null;
   }
 
-  function updateSelectedPowerPreset(presetId: string): void {
-    if (!selectedPlacedScreenId) return;
-    rememberState();
-    setPlacedScreens((current) => current.map((screen) => screen.id === selectedPlacedScreenId
-      ? { ...screen, screenConfig: { ...screen.screenConfig, presetId } }
-      : screen));
-  }
-
   function renderImportedSvgPreview(
     importedConfig: ScreenConfig,
     importedPreset: CabinetPreset,
     name: string
   ): string {
-    const nativeWidth = importedPreset.resolutionX * importedConfig.cols;
-    const nativeHeight = importedPreset.resolutionY * importedConfig.rows;
+    const importedMask = cabinetMaskSize(importedPreset);
+    const nativeWidth = importedMask.width * importedConfig.cols;
+    const nativeHeight = importedMask.height * importedConfig.rows;
     const empty = new Set(importedConfig.emptyCabinetKeys);
     const pattern = visiblePatternConfig(config);
     const palette = pattern.palette && pattern.palette.length > 1 ? pattern.palette : [pattern.colorA, pattern.colorB];
@@ -1679,12 +1753,12 @@ export function TestPatternViewer({
       for (let col = 0; col < importedConfig.cols; col += 1) {
         if (empty.has(`${col}-${row}`)) continue;
         const color = palette[(row + col) % palette.length] ?? DEFAULT_PATTERN_CONFIG.colorA;
-        cells.push(`<rect x="${col * importedPreset.resolutionX}" y="${row * importedPreset.resolutionY}" width="${importedPreset.resolutionX}" height="${importedPreset.resolutionY}" fill="${color}"/>`);
+        cells.push(`<rect x="${col * importedMask.width}" y="${row * importedMask.height}" width="${importedMask.width}" height="${importedMask.height}" fill="${color}"/>`);
       }
     }
 
     const grid = showCabinetGrid
-      ? `<g fill="none" stroke="#ffffff" stroke-width="${Math.max(2, Math.round(Math.min(importedPreset.resolutionX, importedPreset.resolutionY) * 0.008))}" opacity=".85">${Array.from({ length: importedConfig.cols + 1 }, (_, col) => `<path d="M${col * importedPreset.resolutionX} 0V${nativeHeight}"/>`).join('')}${Array.from({ length: importedConfig.rows + 1 }, (_, row) => `<path d="M0 ${row * importedPreset.resolutionY}H${nativeWidth}"/>`).join('')}</g>`
+      ? `<g fill="none" stroke="#ffffff" stroke-width="${Math.max(2, Math.round(Math.min(importedMask.width, importedMask.height) * 0.008))}" opacity=".85">${Array.from({ length: importedConfig.cols + 1 }, (_, col) => `<path d="M${col * importedMask.width} 0V${nativeHeight}"/>`).join('')}${Array.from({ length: importedConfig.rows + 1 }, (_, row) => `<path d="M0 ${row * importedMask.height}H${nativeWidth}"/>`).join('')}</g>`
       : '';
     const labelSize = Math.max(34, Math.min(nativeWidth, nativeHeight) * 0.08);
     const label = `<text x="${nativeWidth / 2}" y="${nativeHeight / 2}" fill="${fullBrightnessColor(textColor)}" stroke="rgba(0,0,0,.85)" stroke-width="${Math.max(3, labelSize * 0.08)}" paint-order="stroke" text-anchor="middle" dominant-baseline="middle" font-family="Arial, sans-serif" font-size="${labelSize}" font-weight="700">${escapeSvgText(name)}</text>`;
@@ -1722,8 +1796,9 @@ export function TestPatternViewer({
           : screen.preset;
         if (!screen.matchedExistingPreset) newPresetsById.set(finalPreset.id, finalPreset);
         const screenConfig: ScreenConfig = { ...screen.config, presetId: finalPreset.id };
-        const width = screenConfig.cols * finalPreset.resolutionX * WORKSPACE_PX_PER_PIXEL;
-        const height = screenConfig.rows * finalPreset.resolutionY * WORKSPACE_PX_PER_PIXEL;
+        const finalMask = cabinetMaskSize(finalPreset);
+        const width = screenConfig.cols * finalMask.width * WORKSPACE_PX_PER_PIXEL;
+        const height = screenConfig.rows * finalMask.height * WORKSPACE_PX_PER_PIXEL;
         const visualSettings = {
           ...currentVisualSettings(),
           config: visiblePatternConfig(config),
@@ -1785,8 +1860,9 @@ export function TestPatternViewer({
     screenPreset: CabinetPreset
   ): void {
     if (!screen.processor) return;
-    const cabinetWidth = screenPreset.resolutionX;
-    const cabinetHeight = screenPreset.resolutionY;
+    const screenMask = cabinetMaskSize(screenPreset);
+    const cabinetWidth = screenMask.width;
+    const cabinetHeight = screenMask.height;
     const unit = Math.min(cabinetWidth, cabinetHeight);
 
     screen.processor.ports.forEach((port, portIndex) => {
@@ -2101,6 +2177,20 @@ export function TestPatternViewer({
   const selectedDataPreset = selectedDataScreen
     ? presets.find((item) => item.id === selectedDataScreen.screenConfig.presetId) ?? presets[0]
     : null;
+  // Правый сайдбар: потребление текущей раскладки и нагрузки по фазам, если силовые пути уже разведены
+  const detailCabinets = Math.max(0, cols * rows - (screenConfig.emptyCabinetKeys || []).length);
+  const detailPeakKw = (detailCabinets * preset.maxPowerW) / 1000;
+  const detailAvgKw = (detailCabinets * preset.avgPowerW) / 1000;
+  const selectedPlanLoads = selectedDataScreen && selectedDataPreset
+    ? powerPlanLoads(selectedDataScreen.powerPlan, selectedDataPreset)
+    : null;
+  // Предупреждение «фазы загружены неравномерно»: пустая фаза или перекос > 10 %
+  const unusedPhases = selectedPlanLoads
+    ? selectedPlanLoads.loads.filter((load) => load.cabinets === 0).map((load) => load.phase)
+    : [];
+  const phaseWarning = !!selectedPlanLoads && selectedPlanLoads.phases === 3
+    && (unusedPhases.length > 0 || selectedPlanLoads.imbalancePercent > 10);
+
   const autoRoutingOrder = useMemo(() => selectedDataScreen
     ? generateCabinetOrder(
         selectedDataScreen.screenConfig,
@@ -2122,7 +2212,7 @@ export function TestPatternViewer({
     return source ? routeProcessor(
       source,
       autoRoutingOrder,
-      selectedDataPreset.resolutionX * selectedDataPreset.resolutionY,
+      cabinetPhysicalPixels(selectedDataPreset),
       signal
     ) : null;
   }, [selectedDataScreen?.processor, selectedDataPreset, autoRoutingOrder, newControllerModel, newControllerSendingCards, signal]);
@@ -2183,10 +2273,51 @@ export function TestPatternViewer({
   return (
     <section className={`pattern-workspace is-${workspaceMode}${importStatus ? ' has-import-status' : ''}`}>
       <div className="workspace-title">
-        <div>
+        <div className="workspace-title-info">
           <h1>{workspaceMode === 'wiring' ? 'Расключение' : 'Пиксельная маска'}</h1>
           <span>{widthPx} × {heightPx} px · {(widthMm / 1000).toFixed(2)} × {(heightMm / 1000).toFixed(2)} м</span>
         </div>
+        {placedScreens.length > 0 && (
+          <div className="workspace-screens-bar" role="region" aria-label={t('tpv.screensBar.label', { count: placedScreens.length })}>
+            <span className="workspace-screens-label">{t('tpv.screensBar.label', { count: placedScreens.length })}</span>
+            <div className="workspace-screens-list">
+              {placedScreens.map((screen) => {
+                const screenPreset = presets.find((item) => item.id === screen.screenConfig.presetId) ?? presets[0];
+                const screenMask = screenPreset ? cabinetMaskSize(screenPreset) : { width: 128, height: 128 };
+                const resW = screenMask.width * screen.screenConfig.cols;
+                const resH = screenMask.height * screen.screenConfig.rows;
+                const isSelected = selectedScreenIds.includes(screen.id);
+                const isActive = selectedPlacedScreenId === screen.id;
+                return (
+                  <button
+                    key={screen.id}
+                    type="button"
+                    className={`workspace-screen-pill${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}`}
+                    title={t('tpv.screensBar.itemTitle', {
+                      name: screen.name,
+                      cols: screen.screenConfig.cols,
+                      rows: screen.screenConfig.rows
+                    })}
+                    onClick={(event) => handleScreenBarClick(event, screen)}
+                  >
+                    <strong>{screen.name}</strong>
+                    <small>{screen.screenConfig.cols}×{screen.screenConfig.rows} · {resW}×{resH}</small>
+                  </button>
+                );
+              })}
+            </div>
+            {placedScreens.length > 1 && (
+              <button
+                type="button"
+                className="workspace-screens-all"
+                title={t('tpv.screensBar.selectAllTitle')}
+                onClick={selectAllScreens}
+              >
+                {t('tpv.screensBar.selectAll')}
+              </button>
+            )}
+          </div>
+        )}
         <div className="zoom-controls" aria-label="Масштаб холста" data-history-revision={historyRevision}>
           <label className="import-srcx-button">
             Импорт .srcx/.scr
@@ -2469,27 +2600,6 @@ export function TestPatternViewer({
                 <div className="switch-list">
                   <label><span>Обратное направление</span><button type="button" className={autoRoutingReverse ? 'is-on' : ''} onClick={() => setAutoRoutingReverse(!autoRoutingReverse)}>{autoRoutingReverse ? 'On' : 'Off'}</button></label>
                 </div>
-                {!selectedDataScreen.processor && (
-                  <>
-                    <label>Контроллер
-                      <select value={newControllerModel} onChange={(event) => setNewControllerModel(event.target.value)}>
-                        {NOVASTAR_CONTROLLERS.map((controller) => <option key={controller.model} value={controller.model}>{controller.model}</option>)}
-                      </select>
-                    </label>
-                    {(() => {
-                      const template = NOVASTAR_CONTROLLERS.find((controller) => controller.model === newControllerModel);
-                      return template?.maxSendingCards ? (
-                        <label>Sending-карт установлено
-                          <select value={newControllerSendingCards} onChange={(event) => setNewControllerSendingCards(Number(event.target.value))}>
-                            {Array.from({ length: template.maxSendingCards }, (_, index) => index + 1).map((count) => (
-                              <option key={count} value={count}>{count} × {template.ports} портов = {count * template.ports}</option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : null;
-                    })()}
-                  </>
-                )}
                 <div className="auto-routing-summary">
                   <span>Кабинетов: <b>{autoRoutingOrder.length}</b></span>
                   <span>Data-портов: <b>{autoPreviewProcessor?.ports.filter((port) => port.assignedCabinets.length > 0).length ?? 0}</b></span>
@@ -2659,7 +2769,7 @@ export function TestPatternViewer({
                   {dataPortsBySendingCard(selectedDataScreen.processor.ports).map((group) => (
                     <section className="sending-card-group" key={group.key}>
                       {(() => {
-                        const pixelsPerCabinet = (selectedDataPreset?.resolutionX ?? 0) * (selectedDataPreset?.resolutionY ?? 0);
+                        const pixelsPerCabinet = (selectedDataPreset ? cabinetPhysicalPixels(selectedDataPreset) : 0);
                         const loads = group.ports.map((port) => portLoad(port, pixelsPerCabinet, signal));
                         const usedPorts = loads.filter((load) => load.pixels > 0).length;
                         const overPorts = loads.filter((load) => load.status === 'over').length;
@@ -2672,7 +2782,7 @@ export function TestPatternViewer({
                       })()}
                       {group.ports.map((port) => {
                     const portIndex = selectedDataScreen.processor!.ports.indexOf(port);
-                    const load = portLoad(port, (selectedDataPreset?.resolutionX ?? 0) * (selectedDataPreset?.resolutionY ?? 0), signal);
+                    const load = portLoad(port, (selectedDataPreset ? cabinetPhysicalPixels(selectedDataPreset) : 0), signal);
                     const portColor = `hsl(${routeHue(portIndex)} 78% 55%)`;
                     const fps = load.maxFrameRateHz !== null && load.maxFrameRateHz < 1000 ? ` · ≤${Math.floor(load.maxFrameRateHz)} fps` : '';
                     return (
@@ -2702,7 +2812,7 @@ export function TestPatternViewer({
                 {(() => {
                   const installed = selectedDataScreen.screenConfig.cols * selectedDataScreen.screenConfig.rows - selectedDataScreen.screenConfig.emptyCabinetKeys.length;
                   const assigned = new Set(selectedDataScreen.processor?.ports.flatMap((port) => port.assignedCabinets) ?? []).size;
-                  const pixelsPerCabinet = (selectedDataPreset?.resolutionX ?? 0) * (selectedDataPreset?.resolutionY ?? 0);
+                  const pixelsPerCabinet = (selectedDataPreset ? cabinetPhysicalPixels(selectedDataPreset) : 0);
                   const overloaded = selectedDataScreen.processor?.ports.filter((port) =>
                     port.assignedCabinets.length * pixelsPerCabinet > portMaxPixels(port, signal) ||
                     (port.maxCabinets !== undefined && port.assignedCabinets.length > port.maxCabinets)
@@ -2776,8 +2886,6 @@ export function TestPatternViewer({
                 plan={selectedDataScreen.powerPlan}
                 screenConfig={selectedDataScreen.screenConfig}
                 preset={selectedDataPreset}
-                presets={presets}
-                onPresetChange={updateSelectedPowerPreset}
                 onChange={updatePowerPlan}
                 activeCircuitId={activePowerCircuitId}
                 isEditing={isEditingPowerPath}
@@ -2791,11 +2899,45 @@ export function TestPatternViewer({
           )}
 
           <div className="screen-details">
-            <div><b>Разрешение:</b> {widthPx} × {heightPx} px</div>
-            <div><b>Физический размер:</b> {(widthMm / 1000).toFixed(2)} × {(heightMm / 1000).toFixed(2)} м</div>
-            <div><b>Шаг пикселя:</b> {preset.pixelPitchMm} мм</div>
-            <div><b>Раскладка:</b> {cols} × {rows} кабинетов</div>
+            <div><b>{t('tpv.details.resolution')}</b> {widthPx} × {heightPx} px</div>
+            {(maskSize.width !== preset.resolutionX || maskSize.height !== preset.resolutionY) && (
+              <div><b>{t('tpv.details.physicalResolution')}</b> {physicalWidthPx} × {physicalHeightPx} px</div>
+            )}
+            <div><b>{t('tpv.details.physicalSize')}</b> {(widthMm / 1000).toFixed(2)} × {(heightMm / 1000).toFixed(2)} м</div>
+            <div><b>{t('tpv.details.pixelPitch')}</b> {preset.pixelPitchMm} мм</div>
+            <div><b>{t('tpv.details.layout')}</b> {cols} × {rows}{t('tpv.details.layoutCabinetsSuffix')}</div>
+            <div><b>{t('tpv.details.power')}</b> {t('tpv.details.powerValue', {
+              max: detailPeakKw.toFixed(2), avg: detailAvgKw.toFixed(2) })}</div>
+            <div className="is-hint">{t('tpv.details.cabinetsValue', {
+              count: detailCabinets, max: preset.maxPowerW, avg: preset.avgPowerW })}</div>
           </div>
+          {selectedPlanLoads && (
+            <div className="screen-details screen-details-phases">
+              <div><b>{t('tpv.details.phaseLoads')}</b>{' '}
+                <span className="is-hint">{t('tpv.details.phaseRouted', {
+                  assigned: selectedPlanLoads.assignedCabinets, total: detailCabinets })}</span>
+              </div>
+              <div className="phase-load-rows">
+                {selectedPlanLoads.loads.map((load) => (
+                  <div className="phase-load-row" key={load.phase}>
+                    <span className="phase-load-name">{load.phase}</span>
+                    <span>{(load.maxPowerW / 1000).toFixed(2)} кВт</span>
+                    <span>{load.amps.toFixed(1)} А</span>
+                    <span className="is-hint">{load.cabinets} каб.</span>
+                  </div>
+                ))}
+              </div>
+              {selectedPlanLoads.phases === 3 && (
+                <div className="is-hint">{t('tpv.details.phaseImbalance', { percent: selectedPlanLoads.imbalancePercent })}</div>
+              )}
+              {phaseWarning && (
+                <div className="phase-warning">
+                  {t('tpv.details.phaseUneven')}
+                  {unusedPhases.length > 0 && ` · ${unusedPhases.map((phase) => t('tpv.details.phaseUnused', { phase })).join(', ')}`}
+                </div>
+              )}
+            </div>
+          )}
 
         </aside>
 
@@ -2884,8 +3026,9 @@ export function TestPatternViewer({
                     // viewBox в нативных пикселях кабинета (а не в "кабинетных" единицах 1×1) —
                     // иначе у прямоугольных (не квадратных) кабинетов svg растягивается по
                     // большей оси и оверлей пути съезжает относительно реального изображения.
-                    const cellW = screenPreset.resolutionX;
-                    const cellH = screenPreset.resolutionY;
+                    const screenMask = cabinetMaskSize(screenPreset);
+                    const cellW = screenMask.width;
+                    const cellH = screenMask.height;
                     const unit = Math.min(cellW, cellH);
                     return (
                       <svg
@@ -2914,7 +3057,7 @@ export function TestPatternViewer({
                           const points = centers.map((point) => `${point.x},${point.y}`).join(' ');
                           const first = port.assignedCabinets[0]?.split('-').map(Number);
                           const last = port.assignedCabinets.at(-1)?.split('-').map(Number);
-                          const portPixels = port.assignedCabinets.length * screenPreset.resolutionX * screenPreset.resolutionY;
+                          const portPixels = port.assignedCabinets.length * cabinetPhysicalPixels(screenPreset);
                           const overloaded = portPixels > portMaxPixels(port, signal) || (port.maxCabinets !== undefined && port.assignedCabinets.length > port.maxCabinets);
                           const color = overloaded ? '#dc2626' : `hsl(${routeHue(portIndex)} 78% 38%)`;
                           return (
@@ -2955,8 +3098,9 @@ export function TestPatternViewer({
                     const overlayHeight = screen.rotation === 90 || screen.rotation === 270 ? screen.width : screen.height;
                     const screenPreset = presets.find((item) => item.id === screen.screenConfig.presetId) ?? presets[0];
                     // См. комментарий в data-path overlay выше — viewBox в нативных px кабинета.
-                    const cellW = screenPreset.resolutionX;
-                    const cellH = screenPreset.resolutionY;
+                    const screenMask = cabinetMaskSize(screenPreset);
+                    const cellW = screenMask.width;
+                    const cellH = screenMask.height;
                     const unit = Math.min(cellW, cellH);
                     const usablePowerW = usablePowerPerPortW(
                       screen.powerPlan.voltage,
