@@ -31,6 +31,7 @@ type PixelPatternSettings = {
   metricFixedHeightPx: number;
   // Общие настройки оформления
   lineWidth: number;
+  textSizeScale: number;
   background: string;
   gridColor: string;
   textColor: string;
@@ -62,6 +63,7 @@ const DEFAULT_SETTINGS: PixelPatternSettings = {
   metricFixedWidthPx: 1000,
   metricFixedHeightPx: 600,
   lineWidth: 2,
+  textSizeScale: 100,
   background: '#101318',
   gridColor: '#596773',
   textColor: '#ffffff',
@@ -281,7 +283,7 @@ function drawPixelPattern(
   }
 
   if (settings.showLabels) {
-    const coordinateFontSize = clamp(Math.round(gridSize * scale * .216), 8, 22);
+    const coordinateFontSize = clamp(Math.round(gridSize * scale * .216 * settings.textSizeScale / 100), 8, 300);
     const edgeInset = Math.max(5, coordinateFontSize * .55);
     context.font = `600 ${coordinateFontSize}px Inter, sans-serif`;
     context.fillStyle = settings.textColor;
@@ -321,8 +323,9 @@ function drawPixelPattern(
   }
 
   if (settings.showLabels) {
-    const titleSize = clamp(Math.round(50 * scale), 16, 50);
-    const infoSize = clamp(Math.round(29 * scale), 11, 29);
+    // Calculate text sizes with user-controlled scale
+    const titleSize = clamp(Math.round(50 * scale * settings.textSizeScale / 100), 16, 300);
+    const infoSize = clamp(Math.round(29 * scale * settings.textSizeScale / 100), 11, 180);
     const squaresX = Math.max(1, Math.floor(patternWidth / gridSize));
     const squaresY = gridRows;
     const centerX = x(patternWidth / 2);
@@ -423,7 +426,7 @@ function drawMetricPattern(
   context.globalAlpha = 1;
 
   if (settings.showLabels) {
-    const fontSize = clamp(Math.round(gridStep * scale * .22), 6, 200);
+    const fontSize = clamp(Math.round(gridStep * scale * .22 * settings.textSizeScale / 100), 6, 400);
     const edgeInset = Math.max(6, fontSize * .6);
     context.font = `600 ${fontSize}px Inter, sans-serif`;
     context.fillStyle = settings.textColor;
@@ -601,7 +604,20 @@ export function ProjectionMaskSection(): JSX.Element {
     redraw();
     const observer = new ResizeObserver(redraw);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    
+    // Monitor window resize and devicePixelRatio changes (e.g., projector resolution change)
+    window.addEventListener('resize', redraw);
+    
+    // Also watch for devicePixelRatio changes via media queries
+    const mediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    const handleDpiChange = (): void => { redraw(); };
+    mediaQuery.addEventListener('change', handleDpiChange);
+    
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', redraw);
+      mediaQuery.removeEventListener('change', handleDpiChange);
+    };
   }, [settings, logo]);
 
   function loadLogo(file: File | undefined): void {
@@ -943,6 +959,10 @@ export function ProjectionMaskSection(): JSX.Element {
             <label className="projection-range-control">
               <span>Толщина линий <b>{settings.lineWidth}px</b></span>
               <input type="range" min={1} max={10} step={1} value={settings.lineWidth} onChange={(event) => update('lineWidth', Number(event.target.value))} />
+            </label>
+            <label className="projection-range-control">
+              <span>Размер текста <b>{settings.textSizeScale}%</b></span>
+              <input type="range" min={25} max={400} step={5} value={settings.textSizeScale} onChange={(event) => update('textSizeScale', Number(event.target.value))} />
             </label>
             <div className="projection-grid-divider" />
             <strong className="projection-control-title">Цвета</strong>
