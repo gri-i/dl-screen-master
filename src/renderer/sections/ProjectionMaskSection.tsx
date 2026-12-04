@@ -40,6 +40,8 @@ type PixelPatternSettings = {
   logoPosition: OverlayPosition;
   logoScalePercent: number;
   logoOpacityPercent: number;
+  logoMirrorMode: 'none' | 'auto';
+  colorPalette: ColorPaletteName;
 };
 
 const DEFAULT_SETTINGS: PixelPatternSettings = {
@@ -71,7 +73,9 @@ const DEFAULT_SETTINGS: PixelPatternSettings = {
   showBorder: true,
   logoPosition: 'bottom-left',
   logoScalePercent: 20,
-  logoOpacityPercent: 100
+  logoOpacityPercent: 100,
+  logoMirrorMode: 'auto',
+  colorPalette: 'rainbow'
 };
 
 type Translator = (key: string, vars?: Record<string, string | number>) => string;
@@ -98,6 +102,15 @@ function metricOriginLabels(t: Translator): Record<MetricOrigin, string> {
 }
 
 const METRIC_ORIGIN_COLOR = '#ef4444';
+
+const COLOR_PALETTES = {
+  rainbow: ['#ff0000', '#ff7700', '#ffff00', '#00ff00', '#0000ff', '#4b0082', '#9400d3'],
+  vibrant: ['#ff006e', '#fb5607', '#ffbe0b', '#8338ec', '#3a86ff', '#06ffa5', '#ff006e'],
+  pastel: ['#ffd6e8', '#c9b1ff', '#b4f8ff', '#a8e6cf', '#ffd3b6', '#ffaaa5', '#ffc8dd'],
+  night: ['#0a0e27', '#16213e', '#0f3460', '#533483', '#c1121f', '#e63946', '#f1faee']
+};
+
+type ColorPaletteName = keyof typeof COLOR_PALETTES;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
@@ -207,6 +220,29 @@ function drawPixelPattern(
   }
   context.globalAlpha = 1;
 
+  // Draw colored grid squares
+  const palette = COLOR_PALETTES[settings.colorPalette];
+  if (palette && palette.length > 0) {
+    const lineInset = Math.max(1, Math.ceil(settings.lineWidth * scale * 0.6));
+    context.globalAlpha = 0.15;
+    for (let row = firstGridRow; row < lastGridRow; row += 1) {
+      for (let col = firstGridColumn; col < lastGridColumn; col += 1) {
+        const colorIndex = ((row + col) % palette.length + palette.length) % palette.length;
+        context.fillStyle = palette[colorIndex];
+        const cellX = gridOriginX + col * gridSize;
+        const cellY = gridOriginY + row * gridSize;
+        const rectX = x(cellX) + lineInset;
+        const rectY = y(cellY) + lineInset;
+        const rectW = gridSize * scale - 2 * lineInset;
+        const rectH = gridSize * scale - 2 * lineInset;
+        if (rectW > 0 && rectH > 0) {
+          context.fillRect(rectX, rectY, rectW, rectH);
+        }
+      }
+    }
+    context.globalAlpha = 1;
+  }
+
   const circleRadius = patternHeight / 2;
   const firstMajorColumn = Math.floor(-gridOriginX / circleRadius);
   const lastMajorColumn = Math.ceil((patternWidth - gridOriginX) / circleRadius);
@@ -283,7 +319,7 @@ function drawPixelPattern(
   }
 
   if (settings.showLabels) {
-    const coordinateFontSize = clamp(Math.round(gridSize * scale * .216 * settings.textSizeScale / 100), 8, 300);
+    const coordinateFontSize = clamp(Math.round(gridSize * scale * .216), 8, 300);
     const edgeInset = Math.max(5, coordinateFontSize * .55);
     context.font = `600 ${coordinateFontSize}px Inter, sans-serif`;
     context.fillStyle = settings.textColor;
@@ -350,6 +386,25 @@ function drawPixelPattern(
     const logoWidth = patternWidth * (settings.logoScalePercent / 100) * scale;
     const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
     const padding = Math.max(8, 24 * scale);
+    
+    const drawLogoAtPosition = (posX: number, posY: number, flipH: boolean, flipV: boolean): void => {
+      context.save();
+      context.globalAlpha = settings.logoOpacityPercent / 100;
+      
+      if (flipH || flipV) {
+        const centerX = posX + logoWidth / 2;
+        const centerY = posY + logoHeight / 2;
+        context.translate(centerX, centerY);
+        context.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+        context.drawImage(logo, -logoWidth / 2, -logoHeight / 2, logoWidth, logoHeight);
+      } else {
+        context.drawImage(logo, posX, posY, logoWidth, logoHeight);
+      }
+      
+      context.restore();
+    };
+    
+    // Первый логотип в исходной позиции
     const logoX = settings.logoPosition.endsWith('left')
       ? x(0) + padding
       : settings.logoPosition.endsWith('right')
@@ -358,10 +413,38 @@ function drawPixelPattern(
     const logoY = settings.logoPosition.startsWith('top')
       ? y(0) + padding
       : y(patternHeight) - logoHeight - padding;
-    context.save();
-    context.globalAlpha = settings.logoOpacityPercent / 100;
-    context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
-    context.restore();
+    
+    drawLogoAtPosition(logoX, logoY, false, false);
+    
+    // Второй зеркальный логотип если включен режим зеркалирования
+    if (settings.logoMirrorMode === 'auto') {
+      const isHorizontalPosition = settings.logoPosition.includes('left') || settings.logoPosition.includes('right');
+      const isVerticalPosition = settings.logoPosition.startsWith('top') || settings.logoPosition.startsWith('bottom');
+      
+      // Позиция для зеркального логотипа - противоположная
+      let mirrorX = logoX;
+      let mirrorY = logoY;
+      let flipH = false;
+      let flipV = false;
+      
+      if (isHorizontalPosition) {
+        // Отражаем по горизонтали на противоположный край
+        flipH = true;
+        mirrorX = settings.logoPosition.endsWith('left')
+          ? x(patternWidth) - logoWidth - padding
+          : x(0) + padding;
+      }
+      
+      if (isVerticalPosition) {
+        // Отражаем по вертикали на противоположный край
+        flipV = true;
+        mirrorY = settings.logoPosition.startsWith('top')
+          ? y(patternHeight) - logoHeight - padding
+          : y(0) + padding;
+      }
+      
+      drawLogoAtPosition(mirrorX, mirrorY, flipH, flipV);
+    }
   }
 }
 
@@ -425,8 +508,31 @@ function drawMetricPattern(
   }
   context.globalAlpha = 1;
 
+  // Draw colored grid squares
+  const palette = COLOR_PALETTES[settings.colorPalette];
+  if (palette && palette.length > 0) {
+    const lineInset = Math.max(1, Math.ceil(settings.lineWidth * scale * 0.6));
+    context.globalAlpha = 0.15;
+    for (let row = firstRow; row < lastRow; row += 1) {
+      for (let col = firstColumn; col < lastColumn; col += 1) {
+        const colorIndex = ((row + col) % palette.length + palette.length) % palette.length;
+        context.fillStyle = palette[colorIndex];
+        const cellX = originX + col * gridStep;
+        const cellY = originY + row * gridStep;
+        const rectX = x(cellX) + lineInset;
+        const rectY = y(cellY) + lineInset;
+        const rectW = gridStep * scale - 2 * lineInset;
+        const rectH = gridStep * scale - 2 * lineInset;
+        if (rectW > 0 && rectH > 0) {
+          context.fillRect(rectX, rectY, rectW, rectH);
+        }
+      }
+    }
+    context.globalAlpha = 1;
+  }
+
   if (settings.showLabels) {
-    const fontSize = clamp(Math.round(gridStep * scale * .22 * settings.textSizeScale / 100), 6, 400);
+    const fontSize = clamp(Math.round(gridStep * scale * .22), 6, 400);
     const edgeInset = Math.max(6, fontSize * .6);
     context.font = `600 ${fontSize}px Inter, sans-serif`;
     context.fillStyle = settings.textColor;
@@ -462,8 +568,8 @@ function drawMetricPattern(
     // Заданы в "физических" метрах полотна и переведены в px через плотность
     // (pixelsPerMeter), а не как фиксированное число пикселей — иначе размер
     // подписи на экспортированной маске менялся бы вместе с плотностью px/м.
-    const titleSize = clamp(Math.round(.46 * pixelsPerMeter * scale), 6, 600);
-    const infoSize = clamp(Math.round(.26 * pixelsPerMeter * scale), 4, 400);
+    const titleSize = clamp(Math.round(.46 * pixelsPerMeter * scale * settings.textSizeScale / 100), 6, 600);
+    const infoSize = clamp(Math.round(.26 * pixelsPerMeter * scale * settings.textSizeScale / 100), 4, 400);
     const squaresX = Math.max(1, Math.round(settings.metricWidthM / settings.metricGridSizeM));
     const squaresY = Math.max(1, Math.round(settings.metricHeightM / settings.metricGridSizeM));
     const centerX = x(widthPx / 2);
@@ -494,6 +600,25 @@ function drawMetricPattern(
     const logoWidth = widthPx * (settings.logoScalePercent / 100) * scale;
     const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
     const padding = Math.max(8, 24 * scale);
+    
+    const drawLogoAtPosition = (posX: number, posY: number, flipH: boolean, flipV: boolean): void => {
+      context.save();
+      context.globalAlpha = settings.logoOpacityPercent / 100;
+      
+      if (flipH || flipV) {
+        const centerX = posX + logoWidth / 2;
+        const centerY = posY + logoHeight / 2;
+        context.translate(centerX, centerY);
+        context.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+        context.drawImage(logo, -logoWidth / 2, -logoHeight / 2, logoWidth, logoHeight);
+      } else {
+        context.drawImage(logo, posX, posY, logoWidth, logoHeight);
+      }
+      
+      context.restore();
+    };
+    
+    // Первый логотип в исходной позиции
     const logoX = settings.logoPosition.endsWith('left')
       ? x(0) + padding
       : settings.logoPosition.endsWith('right')
@@ -502,10 +627,38 @@ function drawMetricPattern(
     const logoY = settings.logoPosition.startsWith('top')
       ? y(0) + padding
       : y(heightPx) - logoHeight - padding;
-    context.save();
-    context.globalAlpha = settings.logoOpacityPercent / 100;
-    context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
-    context.restore();
+    
+    drawLogoAtPosition(logoX, logoY, false, false);
+    
+    // Второй зеркальный логотип если включен режим зеркалирования
+    if (settings.logoMirrorMode === 'auto') {
+      const isHorizontalPosition = settings.logoPosition.includes('left') || settings.logoPosition.includes('right');
+      const isVerticalPosition = settings.logoPosition.startsWith('top') || settings.logoPosition.startsWith('bottom');
+      
+      // Позиция для зеркального логотипа - противоположная
+      let mirrorX = logoX;
+      let mirrorY = logoY;
+      let flipH = false;
+      let flipV = false;
+      
+      if (isHorizontalPosition) {
+        // Отражаем по горизонтали на противоположный край
+        flipH = true;
+        mirrorX = settings.logoPosition.endsWith('left')
+          ? x(widthPx) - logoWidth - padding
+          : x(0) + padding;
+      }
+      
+      if (isVerticalPosition) {
+        // Отражаем по вертикали на противоположный край
+        flipV = true;
+        mirrorY = settings.logoPosition.startsWith('top')
+          ? y(heightPx) - logoHeight - padding
+          : y(0) + padding;
+      }
+      
+      drawLogoAtPosition(mirrorX, mirrorY, flipH, flipV);
+    }
   }
 }
 
@@ -817,6 +970,12 @@ export function ProjectionMaskSection(): JSX.Element {
             </label>
             <label>Ширина, %<input type="number" min={1} max={100} value={settings.logoScalePercent} onChange={(event) => update('logoScalePercent', clamp(Number(event.target.value), 1, 100))} /></label>
             <label>Непрозрачность, %<input type="number" min={0} max={100} value={settings.logoOpacityPercent} onChange={(event) => update('logoOpacityPercent', clamp(Number(event.target.value), 0, 100))} /></label>
+            <label>Дзеркало в углах
+              <select value={settings.logoMirrorMode} onChange={(event) => update('logoMirrorMode', event.target.value as 'none' | 'auto')}>
+                <option value="none">Отключено</option>
+                <option value="auto">Автоматическое (по диагонали в углах)</option>
+              </select>
+            </label>
           </fieldset>
 
           {settings.mode === 'pixel' && (
@@ -956,6 +1115,15 @@ export function ProjectionMaskSection(): JSX.Element {
                 </p>
               </>
             )}
+            <label>
+              Палитра цветов
+              <select value={settings.colorPalette} onChange={(event) => update('colorPalette', event.target.value as ColorPaletteName)}>
+                <option value="rainbow">Радуга</option>
+                <option value="vibrant">Яркая</option>
+                <option value="pastel">Пастель</option>
+                <option value="night">Ночь</option>
+              </select>
+            </label>
             <label className="projection-range-control">
               <span>Толщина линий <b>{settings.lineWidth}px</b></span>
               <input type="range" min={1} max={10} step={1} value={settings.lineWidth} onChange={(event) => update('lineWidth', Number(event.target.value))} />
