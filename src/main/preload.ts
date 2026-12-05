@@ -54,3 +54,33 @@ contextBridge.exposeInMainWorld('exportFiles', {
   savePdf: (html: string, defaultName: string, folderName: string, masks?: { name: string; bytes: Uint8Array }[]): Promise<string | null> =>
     ipcRenderer.invoke('export:pdf', html, defaultName, folderName, masks)
 });
+
+contextBridge.exposeInMainWorld('updater', {
+  check: (lang: Lang): Promise<void> => ipcRenderer.invoke('updater:check', lang),
+  install: (): Promise<void> => ipcRenderer.invoke('updater:install'),
+  status: (): Promise<string> => ipcRenderer.invoke('updater:status'),
+  onUpdateAvailable: (handler: (data: { version: string; releaseDate: string }) => void): (() => void) => {
+    ipcRenderer.on('updater:update-available', (_, data) => handler(data));
+    return () => ipcRenderer.removeAllListeners('updater:update-available');
+  },
+  onUpdateNotAvailable: (handler: () => void): (() => void) => {
+    ipcRenderer.on('updater:update-not-available', handler);
+    return () => ipcRenderer.removeAllListeners('updater:update-not-available');
+  },
+  onDownloadProgress: (handler: (data: { percent: number; bytesPerSecond: number; total: number; transferred: number }) => void): (() => void) => {
+    ipcRenderer.on('updater:download-progress', (_, data) => handler(data));
+    return () => ipcRenderer.removeAllListeners('updater:download-progress');
+  },
+  onUpdateDownloaded: (handler: () => void): (() => void) => {
+    ipcRenderer.on('updater:update-downloaded', handler);
+    return () => ipcRenderer.removeAllListeners('updater:update-downloaded');
+  },
+  onError: (handler: (data: { message: string }) => void): (() => void) => {
+    ipcRenderer.on('updater:error', (_, data) => handler(data));
+    return () => ipcRenderer.removeAllListeners('updater:error');
+  },
+  onStatus: (handler: (data: { state: string; version?: string; message?: string }) => void): (() => void) => {
+    ipcRenderer.on('updater:status', (_, data) => handler(data));
+    return () => ipcRenderer.removeAllListeners('updater:status');
+  }
+});
