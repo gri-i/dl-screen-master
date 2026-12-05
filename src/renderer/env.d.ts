@@ -41,6 +41,17 @@ declare global {
       save(bytes: Uint8Array, defaultName: string, extension: string): Promise<string | null>;
       savePdf(html: string, defaultName: string, folderName: string, masks?: { name: string; bytes: Uint8Array }[]): Promise<string | null>;
     };
+    updater: {
+      check(lang: Lang): Promise<void>;
+      install(): Promise<void>;
+      status(): Promise<string>;
+      onUpdateAvailable(handler: (data: { version: string; releaseDate: string }) => void): () => void;
+      onUpdateNotAvailable(handler: () => void): () => void;
+      onDownloadProgress(handler: (data: { percent: number; bytesPerSecond: number; total: number; transferred: number }) => void): () => void;
+      onUpdateDownloaded(handler: () => void): () => void;
+      onError(handler: (data: { message: string }) => void): () => void;
+      onStatus(handler: (data: { state: string; version?: string; message?: string }) => void): () => void;
+    };
   }
 }
 

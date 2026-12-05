@@ -8,6 +8,7 @@ import { unzipSync } from 'fflate';
 import { loadCabinetCatalog } from './cabinetCatalog';
 import { loadPresetProfile, presetProfilePath } from './presetProfile';
 import { readJson, writeJsonAtomically } from './persistence';
+import { initUpdater, setupUpdaterListeners, setMainWindow } from './updater';
 
 app.setName('DL_SCREEN MASTER');
 
@@ -385,10 +386,17 @@ function createWindow(): void {
     void confirmClose();
   });
   win.on('closed', () => {
-    if (mainWindow === win) mainWindow = null;
+    if (mainWindow === win) {
+      mainWindow = null;
+      setMainWindow(null);
+    }
   });
 
   loadRenderer(win);
+  
+  // Initialize updater after window is created
+  initUpdater(win);
+  setupUpdaterListeners();
 }
 
 app.whenReady().then(() => {
